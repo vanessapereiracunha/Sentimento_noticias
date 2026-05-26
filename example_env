@@ -1,9 +1,9 @@
 APIFY_TOKEN=
 APIFY_GOOGLE_SEARCH_ACTOR_ID=apify~google-search-scraper
-APIFY_INSTAGRAM_ACTOR_ID=
-APIFY_INSTAGRAM_INPUT_TEMPLATE=
-APIFY_FACEBOOK_ACTOR_ID=
-APIFY_FACEBOOK_INPUT_TEMPLATE=
-APIFY_TWITTER_ACTOR_ID=
-APIFY_TWITTER_INPUT_TEMPLATE=
+APIFY_INSTAGRAM_ACTOR_ID=apify/instagram-post-scraper
+APIFY_INSTAGRAM_INPUT_TEMPLATE={"username":["g1","cnnbrasil"],"resultsLimit":20}
+APIFY_FACEBOOK_ACTOR_ID=scraper_one/facebook-posts-search
+APIFY_FACEBOOK_INPUT_TEMPLATE={"query":"{{query}}","resultsCount":10,"searchType":"latest"}
+APIFY_TWITTER_ACTOR_ID=gentle_cloud/twitter-tweets-scraper
+APIFY_TWITTER_INPUT_TEMPLATE={"start_urls":[{"url":"https://x.com/search?q={{query_urlencoded}}&f=live"}],"result_count":"10"}
 

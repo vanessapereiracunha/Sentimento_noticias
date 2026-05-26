@@ -1,10 +1,12 @@
-from typing import Any, Dict, List, Optional
+import re
+import urllib.parse
+from typing import Any, Dict, List, Optional, Set
 
 from .apify_client import ApifyHttpClient
 from .constants import PLATFORM_DOMAINS
 from .news_loader import NewsItem
 from .template import parse_json_template, render_template
-from .text_utils import truncate
+from .text_utils import normalize_whitespace, truncate
 
 
 def _extract_first_str(d: Dict[str, Any], keys: List[str]) -> Optional[str]:
@@ -55,8 +57,88 @@ def _is_platform_url(platform: str, url: str) -> bool:
     return any(d in url_l for d in PLATFORM_DOMAINS.get(platform, ()))
 
 
+_PT_STOPWORDS: Set[str] = {
+    "a",
+    "o",
+    "os",
+    "as",
+    "um",
+    "uma",
+    "uns",
+    "umas",
+    "de",
+    "da",
+    "do",
+    "das",
+    "dos",
+    "em",
+    "no",
+    "na",
+    "nos",
+    "nas",
+    "e",
+    "ou",
+    "para",
+    "por",
+    "com",
+    "sem",
+    "que",
+    "é",
+    "ser",
+    "ao",
+    "aos",
+    "à",
+    "às",
+}
+
+
+def _tokenize(text: str) -> List[str]:
+    t = normalize_whitespace(text).lower()
+    t = re.sub(r"[^\w\s]", " ", t, flags=re.UNICODE)
+    parts = [p for p in t.split(" ") if p]
+    return [p for p in parts if len(p) >= 4 and p not in _PT_STOPWORDS]
+
+
+def _looks_like_match(item: NewsItem, row: Dict[str, Any]) -> bool:
+    url = (item.url or "").strip()
+    if url:
+        blob = json_like_blob(row)
+        if url.lower() in blob:
+            return True
+
+    title_tokens = _tokenize(item.title)
+    if not title_tokens:
+        return False
+
+    blob = json_like_blob(row)
+    hits = sum(1 for tok in title_tokens if tok in blob)
+    needed = 3 if len(title_tokens) >= 6 else 2
+    return hits >= needed
+
+
+def json_like_blob(row: Dict[str, Any]) -> str:
+    parts: List[str] = []
+    for k in (
+        "title",
+        "name",
+        "fullName",
+        "description",
+        "text",
+        "caption",
+        "message",
+        "content",
+        "postText",
+        "tweetText",
+        "tweet",
+    ):
+        v = row.get(k)
+        if isinstance(v, str) and v.strip():
+            parts.append(v)
+    return normalize_whitespace(" ".join(parts)).lower()
+
+
 def _extract_matches_from_dataset(
-    platform: str, dataset_items: List[Dict[str, Any]], max_matches: int
+    platform: str, item: NewsItem, dataset_items: List[Dict[str, Any]], max_matches: int
 ) -> List[Dict[str, Any]]:
     matches: List[Dict[str, Any]] = []
 
@@ -69,8 +151,11 @@ def _extract_matches_from_dataset(
         if not _is_platform_url(platform, url):
             continue
 
+        if not _looks_like_match(item, row):
+            continue
+
         title = _extract_first_str(row, ["title", "name", "fullName"])
-        description = _extract_first_str(row, ["description", "text", "caption", "message", "content"])
+        description = _extract_first_str(row, ["description", "text", "caption", "message", "content", "postText", "tweetText"])
         matches.append({"url": url, "title": title, "description": description})
         if len(matches) >= max_matches:
             return matches
@@ -94,15 +179,19 @@ def search_with_custom_actor(
     max_matches: int,
 ) -> Dict[str, Any]:
     template_obj = parse_json_template(input_template_str)
+    q = _default_query_text(item)
     vars = {
         "title": item.title,
         "url": item.url or "",
-        "query": _default_query_text(item),
+        "query": q,
+        "query_urlencoded": urllib.parse.quote(q),
+        "title_urlencoded": urllib.parse.quote(item.title),
+        "url_urlencoded": urllib.parse.quote(item.url or ""),
         "platform": platform,
     }
     actor_input = render_template(template_obj, vars)
     items_out = client.run_actor_sync_get_dataset_items(actor_id, actor_input)
-    matches = _extract_matches_from_dataset(platform, items_out, max_matches=max_matches)
+    matches = _extract_matches_from_dataset(platform, item, items_out, max_matches=max_matches)
     return {
         "actor": actor_id,
         "platform": platform,
@@ -110,4 +199,3 @@ def search_with_custom_actor(
         "found": bool(matches),
         "matches": matches,
     }
-
