@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional
 
+import os
+
 from .json_io import read_json_file
 from .text_utils import normalize_whitespace
 
@@ -29,13 +31,17 @@ class NewsItem:
     title: str
     url: Optional[str] = None
     source_id: Optional[str] = None
+    source_file: Optional[str] = None
+    source_idx: Optional[int] = None
     raw: Optional[Dict[str, Any]] = None
 
 
-def load_news_items(json_path: str) -> List[NewsItem]:
+def load_news_items(json_path: str, source_file: Optional[str] = None) -> List[NewsItem]:
     raw = read_json_file(json_path)
     items = _extract_possible_items(raw)
     result: List[NewsItem] = []
+
+    src = source_file or os.path.basename(json_path)
 
     if not items and isinstance(raw, dict):
         items = [raw]
@@ -44,7 +50,7 @@ def load_news_items(json_path: str) -> List[NewsItem]:
         if isinstance(it, str):
             title = normalize_whitespace(it)
             if title:
-                result.append(NewsItem(idx=i, title=title, raw=None))
+                result.append(NewsItem(idx=i, title=title, source_file=src, source_idx=i, raw=None))
             continue
 
         if not isinstance(it, dict):
@@ -65,9 +71,10 @@ def load_news_items(json_path: str) -> List[NewsItem]:
                 title=normalize_whitespace(title),
                 url=url,
                 source_id=source_id,
+                source_file=src,
+                source_idx=i,
                 raw=it,
             )
         )
 
     return result
-

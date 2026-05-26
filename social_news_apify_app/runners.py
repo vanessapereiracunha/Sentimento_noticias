@@ -27,6 +27,8 @@ def run_news_first(
         item_out: Dict[str, Any] = {
             "idx": item.idx,
             "id": item.source_id,
+            "sourceFile": item.source_file,
+            "sourceIdx": item.source_idx,
             "title": item.title,
             "url": item.url,
             "platforms": {},
@@ -86,7 +88,16 @@ def run_platform_first(
     sleep_s: float,
 ) -> Dict[str, Any]:
     out_items: List[Dict[str, Any]] = [
-        {"idx": n.idx, "id": n.source_id, "title": n.title, "url": n.url, "platforms": {}} for n in news
+        {
+            "idx": n.idx,
+            "id": n.source_id,
+            "sourceFile": n.source_file,
+            "sourceIdx": n.source_idx,
+            "title": n.title,
+            "url": n.url,
+            "platforms": {},
+        }
+        for n in news
     ]
     idx_to_item = {n.idx: n for n in news}
 

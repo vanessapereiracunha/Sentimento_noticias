@@ -8,8 +8,8 @@ from typing import Any, Dict, List
 from .apify_client import ApifyHttpClient
 from .constants import GOOGLE_SEARCH_ACTOR_ID, PLATFORM_DOMAINS
 from .env_loader import load_dotenv
-from .json_io import find_latest_json_in_data_dir, now_stamp, write_json_file
-from .news_loader import load_news_items
+from .json_io import find_latest_json_in_data_dir, list_json_files_in_dir, now_stamp, write_json_file
+from .news_loader import NewsItem, load_news_items
 from .runners import run_news_first, run_platform_first
 
 
@@ -18,12 +18,25 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
         prog="social_news_apify.py",
         description="Lê notícias de um JSON e verifica se aparecem em Instagram/Facebook/Twitter (via Apify + Google Search).",
     )
-    p.add_argument("--input", "-i", dest="input_path", default=None, help="Caminho do arquivo .json")
+    p.add_argument(
+        "--input",
+        "-i",
+        dest="input_paths",
+        action="append",
+        default=None,
+        help="Caminho do arquivo .json (pode repetir: -i a.json -i b.json)",
+    )
     p.add_argument(
         "--data-dir",
         dest="data_dir",
         default="data",
         help="Diretório para buscar o .json mais recente quando --input não for passado (padrão: data)",
+    )
+    p.add_argument(
+        "--all-data-json",
+        dest="all_data_json",
+        action="store_true",
+        help="Processa todos os .json dentro de --data-dir (em vez de só o mais recente)",
     )
     p.add_argument(
         "--output",
@@ -82,21 +95,38 @@ def main(argv: List[str]) -> int:
         "twitter": os.environ.get("APIFY_TWITTER_INPUT_TEMPLATE", ""),
     }
 
-    input_path = args.input_path
-    if not input_path:
+    input_paths: List[str] = []
+    if args.input_paths:
+        input_paths = [p for p in args.input_paths if p and p.strip()]
+    else:
         try:
-            input_path = find_latest_json_in_data_dir(args.data_dir)
+            if args.all_data_json:
+                input_paths = list_json_files_in_dir(args.data_dir)
+                if not input_paths:
+                    raise FileNotFoundError(f"Nenhum .json encontrado em: {args.data_dir}")
+            else:
+                input_paths = [find_latest_json_in_data_dir(args.data_dir)]
         except FileNotFoundError as e:
             print(f"ERRO: {e}", file=sys.stderr)
             return 2
 
-    if not os.path.exists(input_path):
-        print(f"ERRO: arquivo não existe: {input_path}", file=sys.stderr)
-        return 2
+    for pth in input_paths:
+        if not os.path.exists(pth):
+            print(f"ERRO: arquivo não existe: {pth}", file=sys.stderr)
+            return 2
 
-    news = load_news_items(input_path)
+    news: List[NewsItem] = []
+    global_idx = 0
+    for pth in input_paths:
+        batch = load_news_items(pth)
+        for it in batch:
+            it.idx = global_idx
+            global_idx += 1
+            news.append(it)
+
     if not news:
-        print(f"ERRO: não consegui extrair notícias do JSON: {input_path}", file=sys.stderr)
+        joined = ", ".join(input_paths)
+        print(f"ERRO: não consegui extrair notícias dos JSONs: {joined}", file=sys.stderr)
         return 2
 
     platforms = [p.strip().lower() for p in args.platforms.split(",") if p.strip()]
@@ -115,7 +145,7 @@ def main(argv: List[str]) -> int:
 
     meta: Dict[str, Any] = {
         "generatedAt": _dt.datetime.now().isoformat(),
-        "inputPath": input_path,
+        "inputPaths": input_paths,
         "actor": google_actor_id,
         "countryCode": args.country_code,
         "languageCode": args.language_code,
@@ -159,7 +189,7 @@ def main(argv: List[str]) -> int:
 
     payload = {"meta": meta, "elapsedSeconds": elapsed_s, **data}
     write_json_file(output_path, payload)
-    print(f"OK: {len(news)} notícia(s) processada(s). Saída: {output_path}")
+    print(f"OK: {len(news)} notícia(s) processada(s) de {len(input_paths)} arquivo(s). Saída: {output_path}")
     return 0
 
 
